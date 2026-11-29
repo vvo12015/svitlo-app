@@ -82,6 +82,11 @@
   .hist li:first-child { border-top: 0; }
   .hist .t { font-weight: 600; }
   .hist .d { color: var(--muted); font-size: 14px; }
+  .ev-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+  .ev-head h2 { margin-bottom: 0; }
+  .ev-all { font-size: 13px; color: var(--muted); display: flex; align-items: center; gap: 6px; cursor: pointer; }
+  .hist li.future { opacity: .6; }
+  .hist .q { color: var(--muted); font-size: 14px; }
   .banner { border-radius: 14px; padding: 12px 14px; margin-bottom: 12px; font-size: 14px;
             background: rgba(245,176,65,.13); color: var(--text); border: 1px solid rgba(245,176,65,.35); }
   footer { text-align: center; color: var(--muted); font-size: 12px; margin-top: 8px; }
@@ -122,6 +127,14 @@
   <section class="card">
     <h2>Сьогодні</h2>
     <div id="today"></div>
+  </section>
+
+  <section class="card" id="eventsCard">
+    <div class="ev-head">
+      <h2>Хід подій · обленерго</h2>
+      <label class="ev-all"><input type="checkbox" id="evAll"> усі черги</label>
+    </div>
+    <div id="events"></div>
   </section>
 
   <section class="card">
@@ -285,11 +298,15 @@ async function fetchData() {
         if (!msg.date) continue;
         // Усі черги дня; старий формат («schedule», одна черга) теж приймаємо
         const cand = msg.type === "schedules"
-          ? { queues: msg.queues, at: msg.at || msg.updated }
+          ? { queues: msg.queues, events: Array.isArray(msg.events) ? msg.events : null, at: msg.at || msg.updated }
           : { queues: { [msg.queue]: msg.off }, at: msg.at || msg.updated };
         const prev = data.schedules[msg.date];
         // Свіжіший = пізніше ОПУБЛІКОВАНИЙ (at); updated — час джерела (картинки, команд), він може бути старшим
-        if (!prev || new Date(cand.at || 0) >= new Date(prev.at || 0)) data.schedules[msg.date] = cand;
+        if (!prev || new Date(cand.at || 0) >= new Date(prev.at || 0)) {
+          // Старий ноутбук стрічку не шле — тоді лишаємо ту, що вже була
+          if (!cand.events && prev && prev.events) cand.events = prev.events;
+          data.schedules[msg.date] = cand;
+        }
         const m = msg.type === "schedules" ? msg.mine : msg.queue;
         if (trusted && m && !data.mine) data.mine = m;
       }
@@ -357,6 +374,7 @@ function render() {
   renderDay($("tomorrow"), ymd(tmr), now, false);
 
   renderHistory(now);
+  renderEvents(now);
 
   $("footer").textContent = DEMO ? "Демо-режим: дані вигадані"
     : data.fetchedAt ? "Оновлено о " + hm(new Date(data.fetchedAt)) : "";
@@ -496,6 +514,42 @@ function renderHistory(now) {
   el.innerHTML = html + "</ul>";
 }
 
+// ---------- Хід подій (команди обленерго) ----------
+/** Чи стосується команда підчерги: «2.1» або вся черга «2». */
+function affects(qs, q) {
+  const whole = q.split(".")[0];
+  return qs.some(x => x === q || x === whole);
+}
+
+function renderEvents(now) {
+  const card = $("eventsCard"), el = $("events");
+  const s = data.schedules[ymd(now)];
+  const all = s && Array.isArray(s.events) ? s.events : null;
+  if (!all) { card.hidden = true; return; }
+  card.hidden = false;
+  const q = selQ();
+  const showAll = !!cfg.allEvents || !q;
+  $("evAll").checked = showAll;
+  $("evAll").disabled = !q;
+  const list = all.filter(e => e && e.t && Array.isArray(e.q) && (showAll || affects(e.q, q)))
+    .sort((a, b) => (b.t + (b.off ? 1 : 0)).localeCompare(a.t + (a.off ? 1 : 0)));
+  if (!list.length) {
+    el.innerHTML = '<p class="empty">Сьогодні команд для черги ' + q + ' не було</p>';
+    return;
+  }
+  const nowHM = hm(now);
+  let html = '<ul class="hist">';
+  for (const e of list) {
+    const future = e.t > nowHM;
+    const verb = e.off ? (future ? "Вимкнуть" : "Вимкнули") : (future ? "Увімкнуть" : "Увімкнули");
+    const who = showAll || e.q.length > 1 || e.q[0] !== q ? " " + e.q.map(x => x.includes(".") ? x : x + " (уся)").join(", ") : "";
+    const seen = e.seen ? '<span class="d"> · оголошено о ' + e.seen + "</span>" : "";
+    html += '<li class="' + (future ? "future" : "") + '"><span>' + (e.off ? "⚡" : "✅") + '</span><span class="t">'
+      + e.t + "</span><span>" + verb + '<span class="q">' + who + "</span>" + seen + "</span></li>";
+  }
+  el.innerHTML = html + "</ul>";
+}
+
 /** Статус чужої черги — лише за графіком (датчик ноутбука стоїть у своєму домі). */
 function renderScheduleStatus(st, now) {
   if (!selQ()) {
@@ -581,12 +635,22 @@ function demoData() {
     power: { type: "power", state: "on", since: since.toISOString(), at: new Date(now - 5 * 60e3).toISOString() },
     mine: "2.2",
     schedules: {
-      [today]:    { mine: "2.2", queues: { "2.2": [["06:00", "09:30"], ["13:00", "16:00"], ["20:00", "24:00"]], "1.1": [["10:00", "12:00"]] } },
+      [today]:    { mine: "2.2", queues: { "2.2": [["06:00", "09:30"], ["13:00", "16:00"], ["20:00", "24:00"]], "1.1": [["10:00", "12:00"]] },
+                    events: [{ t: "06:00", off: true, q: ["2.1", "2.2"], seen: null }, { t: "09:30", off: false, q: ["2.1", "2.2"], seen: "09:27" },
+                             { t: "10:00", off: true, q: ["1.1"], seen: "09:58" }, { t: "12:00", off: false, q: ["1.1"], seen: "11:58" },
+                             { t: "13:00", off: true, q: ["2"], seen: "12:57" }, { t: "16:00", off: false, q: ["2.1", "2.2"], seen: "15:58" },
+                             { t: "20:00", off: true, q: ["2.2", "3.1"], seen: "19:56" }] },
       [tomorrow]: { mine: "2.2", queues: { "2.2": [["00:00", "02:00"], ["09:00", "12:30"], ["17:00", "21:00"]], "1.1": [] } }
     },
     fetchedAt: now.toISOString()
   };
 }
+
+$("evAll").addEventListener("change", e => {
+  cfg.allEvents = e.target.checked;
+  LS.set("svitlo.cfg", cfg);
+  render();
+});
 
 // ---------- Цикл ----------
 render();
