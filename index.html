@@ -32,6 +32,13 @@
   }
   header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; }
   header h1 { font-size: 15px; font-weight: 600; color: var(--muted); letter-spacing: .02em; }
+  .qsel { display: flex; align-items: center; gap: 8px; }
+  .qsel select { appearance: none; -webkit-appearance: none; background: var(--card); color: var(--text);
+                 border: 1px solid var(--line); border-radius: 999px; padding: 6px 28px 6px 12px; font: inherit;
+                 font-size: 15px; font-weight: 600; cursor: pointer;
+                 background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%);
+                 background-position: calc(100% - 15px) 55%, calc(100% - 10px) 55%; background-size: 5px 5px; background-repeat: no-repeat; }
+  .where { font-size: 13px; color: var(--muted); margin-bottom: 6px; }
   .icon-btn { background: none; border: 0; color: var(--muted); font-size: 22px; padding: 6px; cursor: pointer; }
 
   .status {
@@ -92,13 +99,14 @@
 </head>
 <body>
   <header>
-    <h1 id="title">СВІТЛО</h1>
+    <div class="qsel"><h1>ЧЕРГА</h1><select id="queueSel" aria-label="Черга"></select></div>
     <button class="icon-btn" id="settingsBtn" aria-label="Налаштування">⚙︎</button>
   </header>
 
   <div id="banner" class="banner" hidden></div>
 
   <section id="status" class="status">
+    <div class="where" id="statusWhere" hidden></div>
     <div class="emoji" id="statusEmoji">…</div>
     <div class="big" id="statusText">Завантаження</div>
     <div class="since" id="statusSince"></div>
@@ -159,6 +167,16 @@ const STALE_MS = 2 * 3600e3;   // ноутбук публікує стан що�
 const GAP_MS = 90 * 60e3;      // довша пауза між сигналами = ноутбук спав/був вимкнений
 const KEEP_MS = 7 * 864e5;     // скільки днів історії тримати
 let data = LS.get("svitlo.data", { power: null, schedules: {}, fetchedAt: null });
+// Старий формат ({off:[…], queue}) → новий ({queues:{черга:[…]}, mine})
+for (const [d, s] of Object.entries(data.schedules || {})) {
+  if (s && s.off && !s.queues) data.schedules[d] = { mine: s.queue, queues: { [s.queue]: s.off }, at: s.at || s.updated };
+}
+
+const QUEUES = ["1.1", "1.2", "2.1", "2.2", "3.1", "3.2", "4.1", "4.2", "5.1", "5.2", "6.1", "6.2"];
+/** Своя черга (з ноутбука) і вибрана в додатку. Порожній cfg.queue = «своя». */
+const mineQ = () => data.mine || null;
+const selQ = () => cfg.queue || mineQ() || "2.2";
+const isMine = () => !mineQ() || selQ() === mineQ();
 data.reports = data.reports || {};   // id повідомлення ntfy → {at, state, since}
 
 // ---------- Час ----------
@@ -188,14 +206,15 @@ function dayWord(d, now) {
 // ---------- Графік ----------
 function intervalsFor(dateStr) {
   const s = data.schedules[dateStr];
-  if (!s) return null;
+  const off = s && s.queues && s.queues[selQ()];
+  if (!off) return null;
   // b === null: час увімкнення ще не оголошено — тягнемо до кінця доби й позначаємо open
-  return s.off.map(([a, b]) => ({ start: at(dateStr, a), end: at(dateStr, b || "24:00"), open: !b }))
+  return off.map(([a, b]) => ({ start: at(dateStr, a), end: at(dateStr, b || "24:00"), open: !b }))
               .sort((x, y) => x.start - y.start);
 }
 /** Усі відомі відключення, з об'єднанням суміжних (22:00–24:00 + 00:00–02:00). */
 function allIntervals() {
-  const list = Object.keys(data.schedules).sort().flatMap(d => intervalsFor(d));
+  const list = Object.keys(data.schedules).sort().flatMap(d => intervalsFor(d) || []);
   const merged = [];
   for (const iv of list) {
     const last = merged[merged.length - 1];
@@ -221,12 +240,16 @@ async function fetchData() {
       if (msg.type === "power") {
         data.reports[ev.id] = { at: msg.at, state: msg.state, since: msg.since };
         if (!data.power || new Date(msg.at) >= new Date(data.power.at)) data.power = msg;
-      } else if (msg.type === "schedule" && msg.date && Array.isArray(msg.off)) {
+      } else if ((msg.type === "schedules" && msg.queues) || (msg.type === "schedule" && Array.isArray(msg.off))) {
+        if (!msg.date) continue;
+        // Усі черги дня; старий формат («schedule», одна черга) теж приймаємо
+        const cand = msg.type === "schedules"
+          ? { mine: msg.mine, queues: msg.queues, at: msg.at || msg.updated }
+          : { mine: msg.queue, queues: { [msg.queue]: msg.off }, at: msg.at || msg.updated };
         const prev = data.schedules[msg.date];
         // Свіжіший = пізніше ОПУБЛІКОВАНИЙ (at); updated — час джерела (картинки, команд), він може бути старшим
-        const stamp = m => new Date(m.at || m.updated || 0);
-        if (!prev || stamp(msg) >= stamp(prev)) data.schedules[msg.date] = msg;
-        if (msg.queue && (!data.queueAt || stamp(msg) >= new Date(data.queueAt))) { data.queue = msg.queue; data.queueAt = (msg.at || msg.updated); }
+        if (!prev || new Date(cand.at || 0) >= new Date(prev.at || 0)) data.schedules[msg.date] = cand;
+        if (cand.mine && (!data.mineAt || new Date(cand.at || 0) >= new Date(data.mineAt))) { data.mine = cand.mine; data.mineAt = cand.at; }
       }
     }
     // Стара історія не потрібна
@@ -251,7 +274,10 @@ function render() {
   const p = data.power;
   const stale = p && now - new Date(p.at) > STALE_MS;
 
-  $("title").textContent = data.queue ? "СВІТЛО · ЧЕРГА " + data.queue : "СВІТЛО";
+  renderQueueSelect();
+  const where = $("statusWhere");
+  where.hidden = isMine();
+  where.textContent = "Вдома · черга " + mineQ();
 
   // Банер
   const banner = $("banner");
@@ -296,15 +322,16 @@ function renderCountdown(now, p) {
   const ivs = allIntervals();
   const value = $("countValue"), sub = $("countSub"), note = $("countNote"), title = $("countTitle");
   note.hidden = true;
-  if (!Object.keys(data.schedules).length) {
+  if (Object.keys(data.schedules).every(d => !intervalsFor(d))) {
     title.textContent = "За графіком";
     value.textContent = "—";
-    sub.textContent = "Графік черги 2.1 ще не надходив";
+    sub.textContent = "Графік черги " + selQ() + " ще не надходив";
     return;
   }
   const current = ivs.find(iv => iv.start <= now && now < iv.end);
   const next = ivs.find(iv => iv.start > now);
-  const lightOn = p ? p.state === "on" : !current;
+  // Для своєї черги — що бачить датчик вдома; для чужої — що каже графік
+  const lightOn = p && isMine() ? p.state === "on" : !current;
 
   if (!lightOn) {
     title.textContent = "До увімкнення";
@@ -425,6 +452,21 @@ function renderHistory(now) {
   el.innerHTML = html + "</ul>";
 }
 
+// ---------- Вибір черги ----------
+function renderQueueSelect() {
+  const sel = $("queueSel"), cur = selQ();
+  const html = QUEUES.map(q => '<option value="' + q + '"' + (q === cur ? " selected" : "") + ">"
+    + q + (q === mineQ() ? " · моя" : "") + "</option>").join("");
+  if (sel.dataset.html !== html) { sel.innerHTML = html; sel.dataset.html = html; }
+  sel.value = cur;
+}
+$("queueSel").onchange = e => {
+  const q = e.target.value;
+  cfg.queue = q === mineQ() ? "" : q;      // своя = слідувати за ноутбуком
+  LS.set("svitlo.cfg", cfg);
+  render();
+};
+
 // ---------- Налаштування ----------
 function openSettings() {
   $("topicInput").value = cfg.topic;
@@ -434,7 +476,7 @@ function openSettings() {
 $("settingsBtn").onclick = openSettings;
 $("cancelBtn").onclick = () => $("settings").close();
 $("saveBtn").onclick = () => {
-  cfg = { topic: $("topicInput").value.trim(), server: ($("serverInput").value.trim() || "https://ntfy.sh") };
+  cfg = { topic: $("topicInput").value.trim(), server: ($("serverInput").value.trim() || "https://ntfy.sh"), queue: cfg.queue || "" };
   LS.set("svitlo.cfg", cfg);
   data = { power: null, schedules: {}, fetchedAt: null, reports: {} };
   LS.set("svitlo.data", data);
@@ -461,9 +503,10 @@ function demoData() {
   return {
     reports,
     power: { type: "power", state: "on", since: since.toISOString(), at: new Date(now - 5 * 60e3).toISOString() },
+    mine: "2.2",
     schedules: {
-      [today]:    { type: "schedule", queue: "2.1", date: today,    off: [["06:00", "09:30"], ["13:00", "16:00"], ["20:00", "24:00"]] },
-      [tomorrow]: { type: "schedule", queue: "2.1", date: tomorrow, off: [["00:00", "02:00"], ["09:00", "12:30"], ["17:00", "21:00"]] }
+      [today]:    { mine: "2.2", queues: { "2.2": [["06:00", "09:30"], ["13:00", "16:00"], ["20:00", "24:00"]], "1.1": [["10:00", "12:00"]] } },
+      [tomorrow]: { mine: "2.2", queues: { "2.2": [["00:00", "02:00"], ["09:00", "12:30"], ["17:00", "21:00"]], "1.1": [] } }
     },
     fetchedAt: now.toISOString()
   };
