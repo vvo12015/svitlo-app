@@ -189,7 +189,8 @@ function dayWord(d, now) {
 function intervalsFor(dateStr) {
   const s = data.schedules[dateStr];
   if (!s) return null;
-  return s.off.map(([a, b]) => ({ start: at(dateStr, a), end: at(dateStr, b) }))
+  // b === null: час увімкнення ще не оголошено — тягнемо до кінця доби й позначаємо open
+  return s.off.map(([a, b]) => ({ start: at(dateStr, a), end: at(dateStr, b || "24:00"), open: !b }))
               .sort((x, y) => x.start - y.start);
 }
 /** Усі відомі відключення, з об'єднанням суміжних (22:00–24:00 + 00:00–02:00). */
@@ -198,7 +199,7 @@ function allIntervals() {
   const merged = [];
   for (const iv of list) {
     const last = merged[merged.length - 1];
-    if (last && iv.start <= last.end) last.end = new Date(Math.max(last.end, iv.end));
+    if (last && iv.start <= last.end) { last.end = new Date(Math.max(last.end, iv.end)); last.open = last.open || iv.open; }
     else merged.push({ ...iv });
   }
   return merged;
@@ -302,7 +303,10 @@ function renderCountdown(now, p) {
 
   if (!lightOn) {
     title.textContent = "До увімкнення";
-    if (current) {
+    if (current && current.open) {
+      value.textContent = "не оголошено";
+      sub.textContent = "обленерго ще не дало команду на увімкнення";
+    } else if (current) {
       value.textContent = dur(current.end - now);
       sub.textContent = "за графіком о " + hm(current.end) + (dayWord(current.end, now) !== "сьогодні" ? " " + dayWord(current.end, now) : "");
     } else {
@@ -315,14 +319,14 @@ function renderCountdown(now, p) {
     if (next) {
       value.textContent = dur(next.start - now);
       sub.textContent = "о " + hm(next.start) + (dayWord(next.start, now) !== "сьогодні" ? " " + dayWord(next.start, now) : "")
-        + " · до " + hm(next.end) + " (" + dur(next.end - next.start) + ")";
+        + (next.open ? " · до увімкнення ще не оголошено" : " · до " + hm(next.end) + " (" + dur(next.end - next.start) + ")");
     } else {
       value.textContent = "не заплановано";
       sub.textContent = "У відомому графіку відключень попереду немає";
     }
     if (current) {
       note.hidden = false;
-      note.textContent = "За графіком зараз відключення до " + hm(current.end) + ", але світло є 👍";
+      note.textContent = "За графіком зараз відключення" + (current.open ? "" : " до " + hm(current.end)) + ", але світло є 👍";
     }
   }
 }
@@ -350,12 +354,12 @@ function renderDay(el, dateStr, now, isToday) {
   }
   const total = ivs.reduce((s, iv) => s + (iv.end - iv.start), 0);
   const rows = ivs.map(iv =>
-    "<li><span>" + hm(iv.start) + " – " + (iv.end.getHours() === 0 && iv.end > iv.start ? "24:00" : hm(iv.end))
-    + '</span><span class="dur">' + dur(iv.end - iv.start) + "</span></li>").join("");
+    "<li><span>" + hm(iv.start) + " – " + (iv.open ? "?" : (iv.end.getHours() === 0 && iv.end > iv.start ? "24:00" : hm(iv.end)))
+    + '</span><span class="dur">' + (iv.open ? "увімкнення не оголошено" : dur(iv.end - iv.start)) + "</span></li>").join("");
   el.innerHTML = '<div class="bar">' + cells + nowMark + "</div>"
     + '<div class="hours"><span>00</span><span>06</span><span>12</span><span>18</span><span>24</span></div>'
     + '<ul class="slots">' + rows + "</ul>"
-    + '<p class="sub" style="margin-top:6px">Без світла разом: ' + dur(total) + "</p>";
+    + (ivs.some(iv => iv.open) ? "" : '<p class="sub" style="margin-top:6px">Без світла разом: ' + dur(total) + "</p>");
 }
 
 // ---------- Історія ----------

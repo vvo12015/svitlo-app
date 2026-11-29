@@ -1,6 +1,6 @@
 // Кешує оболонку додатка, щоб він відкривався навіть без інтернету
 // (дані з ntfy не кешуються — їх додаток сам зберігає в localStorage).
-const CACHE = "svitlo-v1";
+const CACHE = "svitlo-v2";
 const SHELL = ["./", "index.html", "manifest.webmanifest", "icons/icon-192.png", "icons/apple-touch-icon.png"];
 
 self.addEventListener("install", e => {
