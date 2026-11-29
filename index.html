@@ -92,7 +92,7 @@
 </head>
 <body>
   <header>
-    <h1>СВІТЛО · ЧЕРГА 2.1</h1>
+    <h1 id="title">СВІТЛО</h1>
     <button class="icon-btn" id="settingsBtn" aria-label="Налаштування">⚙︎</button>
   </header>
 
@@ -223,7 +223,10 @@ async function fetchData() {
         if (!data.power || new Date(msg.at) >= new Date(data.power.at)) data.power = msg;
       } else if (msg.type === "schedule" && msg.date && Array.isArray(msg.off)) {
         const prev = data.schedules[msg.date];
-        if (!prev || new Date(msg.updated || 0) >= new Date(prev.updated || 0)) data.schedules[msg.date] = msg;
+        // Свіжіший = пізніше ОПУБЛІКОВАНИЙ (at); updated — час джерела (картинки, команд), він може бути старшим
+        const stamp = m => new Date(m.at || m.updated || 0);
+        if (!prev || stamp(msg) >= stamp(prev)) data.schedules[msg.date] = msg;
+        if (msg.queue && (!data.queueAt || stamp(msg) >= new Date(data.queueAt))) { data.queue = msg.queue; data.queueAt = (msg.at || msg.updated); }
       }
     }
     // Стара історія не потрібна
@@ -247,6 +250,8 @@ function render() {
   const now = new Date();
   const p = data.power;
   const stale = p && now - new Date(p.at) > STALE_MS;
+
+  $("title").textContent = data.queue ? "СВІТЛО · ЧЕРГА " + data.queue : "СВІТЛО";
 
   // Банер
   const banner = $("banner");
