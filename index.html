@@ -1,0 +1,472 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Світло 2.1</title>
+<meta name="theme-color" content="#111214">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Світло">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="icon" href="icons/icon-192.png">
+<style>
+  :root {
+    --bg: #111214; --card: #1c1d21; --line: #2a2b30; --text: #f2f2f4; --muted: #9a9ba3;
+    --on: #2fbf71; --on-soft: rgba(47,191,113,.14);
+    --off: #ef5350; --off-soft: rgba(239,83,80,.14);
+    --warn: #f5b041;
+  }
+  @media (prefers-color-scheme: light) {
+    :root { --bg: #f4f4f6; --card: #fff; --line: #e3e3e8; --text: #16171a; --muted: #6b6c74;
+            --on-soft: rgba(47,191,113,.12); --off-soft: rgba(239,83,80,.10); }
+  }
+  * { box-sizing: border-box; margin: 0; }
+  html, body { background: var(--bg); color: var(--text); }
+  body {
+    font: 16px/1.4 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif;
+    padding: calc(env(safe-area-inset-top) + 12px) 16px calc(env(safe-area-inset-bottom) + 24px);
+    max-width: 520px; margin: 0 auto; -webkit-font-smoothing: antialiased;
+  }
+  header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; }
+  header h1 { font-size: 15px; font-weight: 600; color: var(--muted); letter-spacing: .02em; }
+  .icon-btn { background: none; border: 0; color: var(--muted); font-size: 22px; padding: 6px; cursor: pointer; }
+
+  .status {
+    border-radius: 24px; padding: 28px 22px 24px; text-align: center; margin-bottom: 12px;
+    background: var(--card); border: 1px solid var(--line); transition: background .3s;
+  }
+  .status.on  { background: var(--on-soft);  border-color: transparent; }
+  .status.off { background: var(--off-soft); border-color: transparent; }
+  .status .emoji { font-size: 56px; line-height: 1; }
+  .status .big { font-size: 40px; font-weight: 800; letter-spacing: -.02em; margin-top: 10px; }
+  .status.on .big  { color: var(--on); }
+  .status.off .big { color: var(--off); }
+  .status .since { color: var(--muted); margin-top: 6px; font-size: 15px; }
+  .status .since b { color: var(--text); font-weight: 600; }
+
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 18px; padding: 16px; margin-bottom: 12px; }
+  .card h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); font-weight: 600; margin-bottom: 8px; }
+  .countdown { font-size: 30px; font-weight: 700; letter-spacing: -.01em; font-variant-numeric: tabular-nums; }
+  .sub { color: var(--muted); font-size: 14px; margin-top: 2px; }
+  .note { color: var(--warn); font-size: 14px; margin-top: 8px; }
+
+  .bar { display: grid; grid-template-columns: repeat(24, 1fr); gap: 2px; margin: 12px 0 4px; position: relative; }
+  .bar i { height: 22px; border-radius: 3px; background: var(--on-soft); }
+  .bar i.off { background: var(--off); }
+  .bar i.part { background: linear-gradient(90deg, var(--on-soft) 50%, var(--off) 50%); }
+  .bar i.part.rev { background: linear-gradient(90deg, var(--off) 50%, var(--on-soft) 50%); }
+  .bar .now { position: absolute; top: -4px; bottom: -4px; width: 2px; background: var(--text); border-radius: 1px; }
+  .hours { display: flex; justify-content: space-between; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .slots { list-style: none; padding: 0; margin-top: 10px; }
+  .slots li { display: flex; justify-content: space-between; padding: 8px 0; border-top: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+  .slots li:first-child { border-top: 0; }
+  .slots .dur { color: var(--muted); }
+  .empty { color: var(--muted); font-size: 15px; }
+
+  .hist-day { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; margin: 12px 0 2px; }
+  .hist-day:first-child { margin-top: 0; }
+  .hist { list-style: none; padding: 0; }
+  .hist li { display: grid; grid-template-columns: 28px 64px 1fr; align-items: baseline; padding: 7px 0;
+             border-top: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+  .hist li:first-child { border-top: 0; }
+  .hist .t { font-weight: 600; }
+  .hist .d { color: var(--muted); font-size: 14px; }
+  .banner { border-radius: 14px; padding: 12px 14px; margin-bottom: 12px; font-size: 14px;
+            background: rgba(245,176,65,.13); color: var(--text); border: 1px solid rgba(245,176,65,.35); }
+  footer { text-align: center; color: var(--muted); font-size: 12px; margin-top: 8px; }
+
+  dialog { border: 0; border-radius: 20px; padding: 20px; background: var(--card); color: var(--text); width: min(92vw, 420px); }
+  dialog::backdrop { background: rgba(0,0,0,.55); }
+  dialog h3 { margin-bottom: 12px; }
+  dialog label { display: block; font-size: 13px; color: var(--muted); margin: 10px 0 4px; }
+  dialog input { width: 100%; padding: 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--bg); color: var(--text); font-size: 16px; }
+  dialog .hint { font-size: 13px; color: var(--muted); margin-top: 10px; }
+  dialog .row { display: flex; gap: 8px; margin-top: 16px; }
+  dialog button { flex: 1; padding: 12px; border-radius: 12px; border: 0; font-size: 16px; font-weight: 600; cursor: pointer; }
+  .primary { background: var(--on); color: #fff; }
+  .secondary { background: var(--line); color: var(--text); }
+</style>
+</head>
+<body>
+  <header>
+    <h1>СВІТЛО · ЧЕРГА 2.1</h1>
+    <button class="icon-btn" id="settingsBtn" aria-label="Налаштування">⚙︎</button>
+  </header>
+
+  <div id="banner" class="banner" hidden></div>
+
+  <section id="status" class="status">
+    <div class="emoji" id="statusEmoji">…</div>
+    <div class="big" id="statusText">Завантаження</div>
+    <div class="since" id="statusSince"></div>
+  </section>
+
+  <section class="card" id="countCard">
+    <h2 id="countTitle">За графіком</h2>
+    <div class="countdown" id="countValue">—</div>
+    <div class="sub" id="countSub"></div>
+    <div class="note" id="countNote" hidden></div>
+  </section>
+
+  <section class="card">
+    <h2>Сьогодні</h2>
+    <div id="today"></div>
+  </section>
+
+  <section class="card">
+    <h2 id="tomorrowTitle">Завтра</h2>
+    <div id="tomorrow"></div>
+  </section>
+
+  <section class="card">
+    <h2>Історія · 7 днів</h2>
+    <div id="history"></div>
+  </section>
+
+  <footer id="footer"></footer>
+
+  <dialog id="settings">
+    <h3>Налаштування</h3>
+    <label for="topicInput">Службовий канал ntfy (data.topic)</label>
+    <input id="topicInput" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="назва-каналу-data">
+    <label for="serverInput">Сервер ntfy</label>
+    <input id="serverInput" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="https://ntfy.sh">
+    <p class="hint">Це той самий канал, що в svitlo.properties: data.topic, або ntfy.topic з «-data» в кінці.</p>
+    <div class="row">
+      <button class="secondary" id="cancelBtn" type="button">Скасувати</button>
+      <button class="primary" id="saveBtn" type="button">Зберегти</button>
+    </div>
+  </dialog>
+
+<script>
+"use strict";
+
+// ---------- Налаштування й сховище ----------
+const LS = {
+  get(k, d) { try { const v = localStorage.getItem(k); return v === null ? d : JSON.parse(v); } catch { return d; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} }
+};
+const params = new URLSearchParams(location.search);
+const DEMO = params.has("demo");
+let cfg = LS.get("svitlo.cfg", { server: "https://ntfy.sh", topic: "" });
+// Можна відкрити одразу з налаштуванням: index.html?topic=назва-data
+if (params.get("topic")) { cfg.topic = params.get("topic"); LS.set("svitlo.cfg", cfg); }
+
+const STALE_MS = 2 * 3600e3;   // ноутбук публікує стан щогодини
+const GAP_MS = 90 * 60e3;      // довша пауза між сигналами = ноутбук спав/був вимкнений
+const KEEP_MS = 7 * 864e5;     // скільки днів історії тримати
+let data = LS.get("svitlo.data", { power: null, schedules: {}, fetchedAt: null });
+data.reports = data.reports || {};   // id повідомлення ntfy → {at, state, since}
+
+// ---------- Час ----------
+const pad = n => String(n).padStart(2, "0");
+const hm = d => pad(d.getHours()) + ":" + pad(d.getMinutes());
+const ymd = d => d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate());
+const addDays = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
+function at(dateStr, hhmm) {               // "2026-11-30", "24:00" → Date (місцевий час)
+  const [y, m, d] = dateStr.split("-").map(Number);
+  const [h, mi] = hhmm.split(":").map(Number);
+  return new Date(y, m - 1, d, h, mi);
+}
+function dur(ms) {
+  const totalMin = Math.max(0, Math.round(ms / 60000));
+  const d = Math.floor(totalMin / 1440), h = Math.floor(totalMin % 1440 / 60), m = totalMin % 60;
+  if (d) return d + " д " + h + " год";
+  if (h) return h + " год " + pad(m) + " хв";
+  return m + " хв";
+}
+function dayWord(d, now) {
+  const diff = Math.round((new Date(d.getFullYear(), d.getMonth(), d.getDate()) -
+                           new Date(now.getFullYear(), now.getMonth(), now.getDate())) / 864e5);
+  return diff === 0 ? "сьогодні" : diff === 1 ? "завтра" : diff === -1 ? "вчора"
+       : pad(d.getDate()) + "." + pad(d.getMonth() + 1);
+}
+
+// ---------- Графік ----------
+function intervalsFor(dateStr) {
+  const s = data.schedules[dateStr];
+  if (!s) return null;
+  return s.off.map(([a, b]) => ({ start: at(dateStr, a), end: at(dateStr, b) }))
+              .sort((x, y) => x.start - y.start);
+}
+/** Усі відомі відключення, з об'єднанням суміжних (22:00–24:00 + 00:00–02:00). */
+function allIntervals() {
+  const list = Object.keys(data.schedules).sort().flatMap(d => intervalsFor(d));
+  const merged = [];
+  for (const iv of list) {
+    const last = merged[merged.length - 1];
+    if (last && iv.start <= last.end) last.end = new Date(Math.max(last.end, iv.end));
+    else merged.push({ ...iv });
+  }
+  return merged;
+}
+
+// ---------- Завантаження з ntfy ----------
+async function fetchData() {
+  if (DEMO) { data = demoData(); render(); return; }
+  if (!cfg.topic) { openSettings(); render(); return; }
+  const url = cfg.server.replace(/\/$/, "") + "/" + encodeURIComponent(cfg.topic) + "/json?poll=1&since=12h";
+  try {
+    const resp = await fetch(url, { cache: "no-store" });
+    if (!resp.ok) throw new Error("HTTP " + resp.status);
+    const lines = (await resp.text()).split("\n").filter(Boolean);
+    for (const line of lines) {
+      let ev, msg;
+      try { ev = JSON.parse(line); if (ev.event !== "message") continue; msg = JSON.parse(ev.message); }
+      catch { continue; }
+      if (msg.type === "power") {
+        data.reports[ev.id] = { at: msg.at, state: msg.state, since: msg.since };
+        if (!data.power || new Date(msg.at) >= new Date(data.power.at)) data.power = msg;
+      } else if (msg.type === "schedule" && msg.date && Array.isArray(msg.off)) {
+        const prev = data.schedules[msg.date];
+        if (!prev || new Date(msg.updated || 0) >= new Date(prev.updated || 0)) data.schedules[msg.date] = msg;
+      }
+    }
+    // Стара історія не потрібна
+    for (const [id, r] of Object.entries(data.reports)) if (Date.now() - new Date(r.at) > KEEP_MS) delete data.reports[id];
+    // Старі дні не тримаємо
+    const yesterday = ymd(addDays(new Date(), -1));
+    for (const d of Object.keys(data.schedules)) if (d < yesterday) delete data.schedules[d];
+    data.fetchedAt = new Date().toISOString();
+    data.error = null;
+    LS.set("svitlo.data", data);
+  } catch (e) {
+    data.error = "Немає зв'язку з ntfy (" + e.message + ")";
+  }
+  render();
+}
+
+// ---------- Відображення ----------
+const $ = id => document.getElementById(id);
+
+function render() {
+  const now = new Date();
+  const p = data.power;
+  const stale = p && now - new Date(p.at) > STALE_MS;
+
+  // Банер
+  const banner = $("banner");
+  if (!cfg.topic && !DEMO) { banner.hidden = false; banner.textContent = "Вкажи канал ntfy в налаштуваннях ⚙︎"; }
+  else if (stale) {
+    banner.hidden = false;
+    banner.textContent = "Ноутбук не виходив на зв'язок з " + dayWord(new Date(p.at), now) + " " + hm(new Date(p.at))
+      + ". Можливо, він заснув без світла або вимкнений — стан нижче може бути застарілим.";
+  } else if (data.error) { banner.hidden = false; banner.textContent = data.error + ". Показую останні відомі дані."; }
+  else banner.hidden = true;
+
+  // Великий статус
+  const st = $("status");
+  if (!p) {
+    st.className = "status";
+    $("statusEmoji").textContent = "❔";
+    $("statusText").textContent = "Немає даних";
+    $("statusSince").textContent = "Чекаю першого сигналу від ноутбука";
+  } else {
+    const on = p.state === "on";
+    const since = new Date(p.since);
+    st.className = "status " + (on ? "on" : "off");
+    $("statusEmoji").textContent = on ? "💡" : "🕯️";
+    $("statusText").textContent = on ? "Світло є" : "Світла немає";
+    $("statusSince").innerHTML = (on ? "вже " : "немає вже ") + "<b>" + dur(now - since) + "</b> · з "
+      + dayWord(since, now) + " " + hm(since);
+  }
+
+  renderCountdown(now, p);
+  renderDay($("today"), ymd(now), now, true);
+  const tmr = addDays(now, 1);
+  $("tomorrowTitle").textContent = "Завтра · " + pad(tmr.getDate()) + "." + pad(tmr.getMonth() + 1);
+  renderDay($("tomorrow"), ymd(tmr), now, false);
+
+  renderHistory(now);
+
+  $("footer").textContent = DEMO ? "Демо-режим: дані вигадані"
+    : data.fetchedAt ? "Оновлено о " + hm(new Date(data.fetchedAt)) : "";
+}
+
+function renderCountdown(now, p) {
+  const ivs = allIntervals();
+  const value = $("countValue"), sub = $("countSub"), note = $("countNote"), title = $("countTitle");
+  note.hidden = true;
+  if (!Object.keys(data.schedules).length) {
+    title.textContent = "За графіком";
+    value.textContent = "—";
+    sub.textContent = "Графік черги 2.1 ще не надходив";
+    return;
+  }
+  const current = ivs.find(iv => iv.start <= now && now < iv.end);
+  const next = ivs.find(iv => iv.start > now);
+  const lightOn = p ? p.state === "on" : !current;
+
+  if (!lightOn) {
+    title.textContent = "До увімкнення";
+    if (current) {
+      value.textContent = dur(current.end - now);
+      sub.textContent = "за графіком о " + hm(current.end) + (dayWord(current.end, now) !== "сьогодні" ? " " + dayWord(current.end, now) : "");
+    } else {
+      value.textContent = "невідомо";
+      sub.textContent = "Зараз за графіком світло має бути";
+      note.hidden = false; note.textContent = "⚠️ Відключення поза графіком (аварійне?)";
+    }
+  } else {
+    title.textContent = "До вимкнення";
+    if (next) {
+      value.textContent = dur(next.start - now);
+      sub.textContent = "о " + hm(next.start) + (dayWord(next.start, now) !== "сьогодні" ? " " + dayWord(next.start, now) : "")
+        + " · до " + hm(next.end) + " (" + dur(next.end - next.start) + ")";
+    } else {
+      value.textContent = "не заплановано";
+      sub.textContent = "У відомому графіку відключень попереду немає";
+    }
+    if (current) {
+      note.hidden = false;
+      note.textContent = "За графіком зараз відключення до " + hm(current.end) + ", але світло є 👍";
+    }
+  }
+}
+
+function renderDay(el, dateStr, now, isToday) {
+  const ivs = intervalsFor(dateStr);
+  if (!ivs) {
+    el.innerHTML = '<p class="empty">' + (isToday ? "Графіка на сьогодні немає" : "Графік на завтра ще не опубліковано") + "</p>";
+    return;
+  }
+  if (!ivs.length) { el.innerHTML = '<p class="empty">Відключень не заплановано 🎉</p>'; return; }
+
+  // Смужка з 24 годин; кожна година ділиться на дві половини
+  const dayStart = at(dateStr, "00:00");
+  const offAt = t => ivs.some(iv => iv.start <= t && t < iv.end);
+  let cells = "";
+  for (let h = 0; h < 24; h++) {
+    const a = offAt(new Date(+dayStart + h * 3600e3)), b = offAt(new Date(+dayStart + h * 3600e3 + 1800e3));
+    cells += a && b ? '<i class="off"></i>' : !a && !b ? "<i></i>" : a ? '<i class="part rev"></i>' : '<i class="part"></i>';
+  }
+  let nowMark = "";
+  if (isToday) {
+    const pct = (now - dayStart) / 864e5 * 100;
+    nowMark = '<span class="now" style="left:calc(' + pct.toFixed(2) + '% - 1px)"></span>';
+  }
+  const total = ivs.reduce((s, iv) => s + (iv.end - iv.start), 0);
+  const rows = ivs.map(iv =>
+    "<li><span>" + hm(iv.start) + " – " + (iv.end.getHours() === 0 && iv.end > iv.start ? "24:00" : hm(iv.end))
+    + '</span><span class="dur">' + dur(iv.end - iv.start) + "</span></li>").join("");
+  el.innerHTML = '<div class="bar">' + cells + nowMark + "</div>"
+    + '<div class="hours"><span>00</span><span>06</span><span>12</span><span>18</span><span>24</span></div>'
+    + '<ul class="slots">' + rows + "</ul>"
+    + '<p class="sub" style="margin-top:6px">Без світла разом: ' + dur(total) + "</p>";
+}
+
+// ---------- Історія ----------
+/** Зі звітів ноутбука будує події: світло зникло / з'явилося / ноутбук не був на зв'язку. */
+function buildHistory() {
+  const reports = Object.values(data.reports).map(r => ({ ...r, at: new Date(r.at), since: new Date(r.since) }));
+  const events = [];
+
+  // Пропуски у звітах = ноутбук спав або був вимкнений
+  const times = reports.map(r => r.at).sort((a, b) => a - b);
+  const gaps = [];
+  for (let i = 1; i < times.length; i++) {
+    if (times[i] - times[i - 1] > GAP_MS) gaps.push({ from: times[i - 1], to: times[i] });
+  }
+  for (const g of gaps) events.push({ kind: "gap", time: g.from, end: g.to });
+
+  // Зміни стану: унікальні пари (стан, з якого часу)
+  const seen = new Map();
+  for (const r of reports) seen.set(r.state + "|" + +r.since, { state: r.state, time: r.since });
+  const changes = [...seen.values()].sort((a, b) => a.time - b.time);
+  for (let i = 0; i < changes.length; i++) {
+    const c = changes[i], prev = changes[i - 1];
+    if (prev && prev.state === c.state) continue;
+    // Якщо подію зафіксовано одразу після пропуску — точний час невідомий
+    const approx = gaps.some(g => Math.abs(g.to - c.time) < 3 * 60e3);
+    const e = { kind: c.state, time: c.time, approx };
+    if (prev && prev.state !== c.state) e.after = c.time - prev.time;
+    events.push(e);
+  }
+  return events.filter(e => Date.now() - e.time < KEEP_MS).sort((a, b) => b.time - a.time);
+}
+
+function renderHistory(now) {
+  const el = $("history");
+  const events = buildHistory();
+  if (!events.length) { el.innerHTML = '<p class="empty">Поки порожньо — історія накопичуватиметься</p>'; return; }
+  let html = "", day = null;
+  for (const e of events.slice(0, 40)) {
+    const d = dayWord(e.time, now);
+    if (d !== day) {
+      if (day !== null) html += "</ul>";
+      html += '<div class="hist-day">' + d + '</div><ul class="hist">';
+      day = d;
+    }
+    const t = (e.approx ? "≈" : "") + hm(e.time);
+    let icon, text;
+    if (e.kind === "off") {
+      icon = "⚡"; text = "Світло зникло" + (e.after ? '<span class="d"> · було ' + dur(e.after) + "</span>" : "");
+    } else if (e.kind === "on") {
+      icon = "✅"; text = "Світло з'явилося" + (e.after ? '<span class="d"> · не було ' + dur(e.after) + "</span>" : "");
+    } else {
+      icon = "💤"; text = "Ноутбук не на зв'язку до " + hm(e.end)
+        + (dayWord(e.end, now) !== d ? " (" + dayWord(e.end, now) + ")" : "")
+        + '<span class="d"> · ' + dur(e.end - e.time) + "</span>";
+    }
+    html += '<li><span>' + icon + '</span><span class="t">' + t + "</span><span>" + text + "</span></li>";
+  }
+  el.innerHTML = html + "</ul>";
+}
+
+// ---------- Налаштування ----------
+function openSettings() {
+  $("topicInput").value = cfg.topic;
+  $("serverInput").value = cfg.server;
+  if (!$("settings").open) $("settings").showModal();
+}
+$("settingsBtn").onclick = openSettings;
+$("cancelBtn").onclick = () => $("settings").close();
+$("saveBtn").onclick = () => {
+  cfg = { topic: $("topicInput").value.trim(), server: ($("serverInput").value.trim() || "https://ntfy.sh") };
+  LS.set("svitlo.cfg", cfg);
+  data = { power: null, schedules: {}, fetchedAt: null, reports: {} };
+  LS.set("svitlo.data", data);
+  $("settings").close();
+  fetchData();
+};
+
+// ---------- Демо ----------
+function demoData() {
+  const now = new Date(), today = ymd(now), tomorrow = ymd(addDays(now, 1));
+  const since = new Date(now - (1 * 3600e3 + 25 * 60e3));
+  const reports = {};
+  const ago = h => new Date(now - h * 3600e3).toISOString();
+  // Позавчора-вчора-сьогодні: кілька відключень і одна ніч, коли ноутбук спав
+  const plan = [
+    [30, "on", 34], [29, "off", 29], [28, "off", 29], [27, "off", 29], [26.5, "on", 26.5], [25.5, "on", 26.5],
+    [24.5, "on", 26.5], [23.5, "off", 23.5],                               // далі ноутбук заснув
+    [18, "on", 18], [17, "on", 18], [16, "on", 18], [15, "off", 15], [14, "off", 15], [13, "off", 15],
+    [12.2, "on", 12.2], [11, "on", 12.2], [10, "on", 12.2], [9, "on", 12.2], [8, "on", 12.2],
+    [7, "on", 12.2], [6, "on", 12.2], [5, "off", 5], [4, "off", 5], [3, "off", 5], [2, "off", 5],
+    [1.42, "on", 1.42], [1, "on", 1.42], [0.08, "on", 1.42]
+  ];
+  plan.forEach(([h, st, s], i) => reports["d" + i] = { at: ago(h), state: st, since: ago(s) });
+  return {
+    reports,
+    power: { type: "power", state: "on", since: since.toISOString(), at: new Date(now - 5 * 60e3).toISOString() },
+    schedules: {
+      [today]:    { type: "schedule", queue: "2.1", date: today,    off: [["06:00", "09:30"], ["13:00", "16:00"], ["20:00", "24:00"]] },
+      [tomorrow]: { type: "schedule", queue: "2.1", date: tomorrow, off: [["00:00", "02:00"], ["09:00", "12:30"], ["17:00", "21:00"]] }
+    },
+    fetchedAt: now.toISOString()
+  };
+}
+
+// ---------- Цикл ----------
+render();
+fetchData();
+setInterval(render, 30e3);
+setInterval(fetchData, 60e3);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) fetchData(); });
+if ("serviceWorker" in navigator && !DEMO) navigator.serviceWorker.register("sw.js").catch(() => {});
+</script>
+</body>
+</html>
